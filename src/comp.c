@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <limits.h>
 
 #include "comp_commands.h"
 
@@ -18,6 +19,18 @@ typedef enum {
     NT,
     POSIX
 } Platform;
+
+typedef struct {
+    int net;
+    int min;
+    int max;
+} PointerAnalysis;
+
+typedef struct {
+    size_t start;
+    size_t end;
+    PointerAnalysis pointer;
+} LoopInfo;
 
 #define TAPE_LEN 30000
 #define MAX_LOOP_DEPTH 1024
@@ -70,9 +83,146 @@ int append(char** array, const char* data) {
     return 0;
 }
 
+
+typedef struct {
+    char op;
+    int count;
+} BFInstruction;
+
+bool parse_instruction(
+    const char* code,
+    size_t end,
+    size_t* pos,
+    BFInstruction* instruction
+) {
+    size_t i = *pos;
+    int count = 0;
+    bool has_count = false;
+
+    while (i < end && c_isnum(code[i])) {
+        int digit = code[i] - '0';
+
+        if (count > (INT_MAX - digit) / 10)
+            return false;
+
+        count = count * 10 + digit;
+        has_count = true;
+        i++;
+    }
+
+    if (i >= end)
+        return false;
+
+    char op = code[i++];
+
+    switch (op) {
+        case '>':
+        case '<':
+        case '+':
+        case '-':
+        case '.':
+        case ',':
+            break;
+
+        case '[':
+        case ']':
+            if (has_count)
+                return false;
+            count = 1;
+            break;
+
+        default:
+            return false;
+    }
+
+    if (!has_count)
+        count = 1;
+
+    if (count == 0)
+        return false;
+
+    instruction->op = op;
+    instruction->count = count;
+    *pos = i;
+
+    return true;
+}
+
+bool analyze_pointer(
+    const char* code,
+    size_t start,
+    size_t end,
+    const size_t* matches,
+    PointerAnalysis* result
+) {
+    *result = (PointerAnalysis){0};
+
+    size_t i = start;
+
+    while (i < end) {
+        BFInstruction instruction;
+
+        if (!parse_instruction(code, end, &i, &instruction))
+            return false;
+
+        switch (instruction.op) {
+            case '>':
+                result->net += instruction.count;
+                break;
+
+            case '<':
+                result->net -= instruction.count;
+                break;
+
+            case '[': {
+                size_t close = matches[i - 1];
+
+                PointerAnalysis nested;
+
+                if (!analyze_pointer(
+                    code, i, close, matches, &nested
+                ))
+                    return false;
+
+                if (nested.net != 0)
+                    return false;
+
+                int min = result->net + nested.min;
+                int max = result->net + nested.max;
+
+                if (min < result->min)
+                    result->min = min;
+
+                if (max > result->max)
+                    result->max = max;
+
+                i = close + 1;
+                continue;
+            }
+        }
+
+        if (result->net < result->min)
+            result->min = result->net;
+
+        if (result->net > result->max)
+            result->max = result->net;
+    }
+
+    return true;
+}
+
+bool pointer_is_safe(
+    int position,
+    PointerAnalysis analysis
+) {
+    return position + analysis.min >= 0 &&
+           position + analysis.max < TAPE_LEN;
+}
+
 int compile(const char* code, size_t length, char** prog, Platform platform) {
     // Assume there will always be less than a googol of one character after one another
     char* num_buf = calloc(128, sizeof(char));
+
 
     if (!num_buf)
         return 1;
@@ -294,112 +444,212 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         memcpy(out_data, start_nt, sizeof(start_nt));
     }
 
-    size_t num_buf_pos = 0;
+    size_t* matches = malloc(length * sizeof(size_t));
+    size_t stack[MAX_LOOP_DEPTH];
+    size_t depth = 0;
+
+    if (!matches) {
+        free(out_data);
+        return 1;
+    }
 
     for (size_t i = 0; i < length; i++) {
-        if (c_isnum(code[i])) {
-            num_buf[num_buf_pos] = code[i];
-            num_buf_pos++;
+        if (code[i] == '[') {
+            if (depth >= MAX_LOOP_DEPTH) {
+                free(matches);
+                return 1;
+            }
+
+            stack[depth++] = i;
         }
-        else {
-            num_buf_pos = 0;
-            int count = atoi(num_buf);
-            memset(num_buf, 0, 128);
+        else if (code[i] == ']') {
+            if (depth == 0) {
+                free(matches);
+                return 1;
+            }
 
-            if (count == 0)
-                count = 1;
+            size_t open = stack[--depth];
 
-            char buf[512];
-            int id = 0;
-            switch (code[i]) {
-                case '>':
-                    snprintf(buf, sizeof(buf),
-                        "    add rax, %d\n"
-                        "    call clamp_pos\n",
-                        count);
-                    append(&out_data, buf);
-                    break;
+            matches[open] = i;
+            matches[i] = open;
+        }
+    }
 
-                case '<':
-                    snprintf(buf, sizeof(buf),
-                        "    sub rax, %d\n"
-                        "    call clamp_pos\n",
-                        count);
-                    append(&out_data, buf);
-                    break;
+    if (depth != 0) {
+        free(matches);
+        return 1;
+    }
 
-                case '+':
-                    snprintf(buf, sizeof(buf),
-                        "    add byte [r10 + rax], %d\n",
-                        count);
-                    append(&out_data, buf);
-                    break;
+    int pointer_pos = 0;
+    bool pointer_known = true;
 
-                case '-':
-                    snprintf(buf, sizeof(buf),
-                        "    sub byte [r10 + rax], %d\n",
-                        count);
-                    append(&out_data, buf);
-                    break;
+    bool skip_clamp[MAX_LOOP_DEPTH] = {0};
+    int loop_net[MAX_LOOP_DEPTH] = {0};
 
-                case '.':
-                    snprintf(buf, sizeof(buf),
-                        "    mov rbx, %d\n"
-                        "    call print_char\n",
-                        count);
-                    append(&out_data, buf);
-                    break;
+    int loop_entry_pos[MAX_LOOP_DEPTH] = {0};
+    bool loop_entry_known[MAX_LOOP_DEPTH] = {0};
 
-                case ',':
-                    snprintf(buf, sizeof(buf),
-                        "    mov rbx, %d\n"
-                        "    call read_char\n",
-                        count);
-                    append(&out_data, buf);
-                    break;
+    size_t i = 0;
 
-                case '[':
-                    if (loop_depth >= MAX_LOOP_DEPTH)
-                        return 1;
+    while (i < length) {
+        BFInstruction instruction;
 
-                    id = loop_id++;
-                    loop_stack[loop_depth++] = id;
+        if (!parse_instruction(code, length, &i, &instruction))
+            goto compile_error;
 
-                    snprintf(buf, sizeof(buf),
-                        "    cmp byte [r10 + rax], 0\n"
-                        "    je .end_%d\n"
-                        ".start_%d:\n",
-                        id, id);
+        int count = instruction.count;
 
-                    append(&out_data, buf);
-                    break;
+        char buf[512];
+        int id = 0;
 
-                case ']':
-                    if (loop_depth == 0)
-                        return 1;
+        switch (instruction.op) {
+            case '>':
+            case '<': {
+                int delta = instruction.op == '>' ? count : -count;
+                bool safe = false;
 
-                    id = loop_stack[--loop_depth];
+                if (pointer_known) {
+                    int next = pointer_pos + delta;
 
-                    snprintf(buf, sizeof(buf),
-                        "    cmp byte [r10 + rax], 0\n"
-                        "    jne .start_%d\n"
-                        ".end_%d:\n",
-                        id, id);
+                    safe = next >= 0 && next < TAPE_LEN;
 
-                    append(&out_data, buf);
-                    break;
+                    pointer_pos = ((next % TAPE_LEN) + TAPE_LEN) % TAPE_LEN;
+                }
+
+                bool omit_clamp = safe;
+
+                for (size_t j = 0; j < loop_depth; j++) {
+                    if (skip_clamp[j]) {
+                        omit_clamp = true;
+                        break;
+                    }
+                }
+
+                snprintf(buf, sizeof(buf),
+                    instruction.op == '>'
+                        ? "    add rax, %d\n%s"
+                        : "    sub rax, %d\n%s",
+                    count,
+                    omit_clamp ? "" : "    call clamp_pos\n"
+                );
+
+                append(&out_data, buf);
+                break;
+            }
+
+            case '+':
+                snprintf(buf, sizeof(buf),
+                    "    add byte [r10 + rax], %d\n",
+                    count);
+                append(&out_data, buf);
+                break;
+
+            case '-':
+                snprintf(buf, sizeof(buf),
+                    "    sub byte [r10 + rax], %d\n",
+                    count);
+                append(&out_data, buf);
+                break;
+
+            case '.':
+                snprintf(buf, sizeof(buf),
+                    "    mov rbx, %d\n"
+                    "    call print_char\n",
+                    count);
+                append(&out_data, buf);
+                break;
+
+            case ',':
+                snprintf(buf, sizeof(buf),
+                    "    mov rbx, %d\n"
+                    "    call read_char\n",
+                    count);
+                append(&out_data, buf);
+                break;
+
+            case '[': {
+                if (loop_depth >= MAX_LOOP_DEPTH)
+                    goto compile_error;
+
+                id = loop_id++;
+
+                loop_entry_pos[loop_depth] = pointer_pos;
+                loop_entry_known[loop_depth] = pointer_known;
+
+                PointerAnalysis analysis;
+
+                bool bounded = analyze_pointer(
+                    code,
+                    i,
+                    matches[i - 1],
+                    matches,
+                    &analysis
+                );
+
+                bool safe = bounded &&
+                            analysis.net == 0 &&
+                            pointer_known &&
+                            pointer_pos + analysis.min >= 0 &&
+                            pointer_pos + analysis.max < TAPE_LEN;
+
+                skip_clamp[loop_depth] = safe;
+                loop_net[loop_depth] = bounded ? analysis.net : -1;
+
+                if (!safe)
+                    pointer_known = false;
+
+                loop_stack[loop_depth++] = id;
+
+                snprintf(buf, sizeof(buf),
+                    "    cmp byte [r10 + rax], 0\n"
+                    "    je .end_%d\n"
+                    ".start_%d:\n",
+                    id, id);
+
+                append(&out_data, buf);
+                break;
+            }
+
+            case ']': {
+                if (loop_depth == 0)
+                    goto compile_error;
+
+                id = loop_stack[--loop_depth];
+
+                snprintf(buf, sizeof(buf),
+                    "    cmp byte [r10 + rax], 0\n"
+                    "    jne .start_%d\n"
+                    ".end_%d:\n",
+                    id, id);
+
+                append(&out_data, buf);
+
+                if (loop_net[loop_depth] == 0) {
+                    pointer_pos = loop_entry_pos[loop_depth];
+                    pointer_known = loop_entry_known[loop_depth];
+                }
+
+                break;
             }
         }
     }
+
+    if (loop_depth != 0)
+        goto compile_error;
+
     free(num_buf);
+    free(matches);
 
     append(&out_data, "    call exit\n");
 
-    if (loop_depth != 0)
-        return 1;
-
     *prog = out_data;
     return 0;
+
+    compile_error:
+    free(num_buf);
+    free(matches);
+    free(out_data);
+    return 1;
 }
 
 size_t optimize_bf(const char* code, size_t len, char* out_code) {

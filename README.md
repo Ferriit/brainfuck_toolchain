@@ -7,7 +7,7 @@ The interpreter shows similar performance as [bfi](https://github.com/eriknyquis
 The data for the following table was tested with [hanoi.bf](tests/hanoi.bf) on a PC running Arch Linux with a Ryzen 5 5600 (4.1GHz) and 16GB 3200MHz RAM.
 
 | Tool | Time (s) | Target language (If any) | Implementation Language | Type | Command |
-|:-----|:--------:|:------------------------:|:------------------------:|:---:|:-------:|
+|:-----|:--------:|:------------------------:|:-----------------------:|:---:|:-------:|
 | FBFC | 3.48 | x86_64 assembly | C | Compiler | fbfc hanoi.bf -o hanoi |
 | BFC | 7.73 | C | C | Compiler | bfc hanoi.bf > hanoi.c && gcc hanoi.c -o hanoi -O0 |
 | BFI | 25.47 | N/A | Python | Interpreter | bfi hanoi.bf |
@@ -16,6 +16,9 @@ The data for the following table was tested with [hanoi.bf](tests/hanoi.bf) on a
 Although BFC finishes almost instantly with -O3, it takes far longer to compile and is using GCC for heavy lifting.
 
 ## Installation
+
+`ld` and `nasm` as required on all platforms.
+
 ### POSIX
 To install `fbfi` and `fbfc`, just clone the repository and run
 `sudo make install`
@@ -47,9 +50,9 @@ The following registers have to be restored by every function that touches them.
  - R12 - Contains a pointer to the tape.
 
 ### Required functions
-The following is a list of all functions that have to be defined outside the minstub in order for it to function.
+The following is a list of all functions that have to be defined outside the minstub in order for it to function. Assume RBX never goes below 1 for the functions that take it as an argument.
 
  - read_char - Sets the current tape position [r12+rax] to one character of user input rbx times. Called on "," operations.
  - print_char - Prints the character on the current tape position [r12+rax] rbx times. Called on "." operations.
- - clamp_pos - Wraps the position if it's outside of the bounds (defined as 30000 cells). Called after the position gets moved in such a way that it could go outside bounds.
+ - clamp_pos - Wraps the position if it's outside of the bounds (defined as 30000 8-bit cells). Called after the position gets moved in such a way that it could go outside bounds.
 - exit - Exits the program. Always called at the end of the program.

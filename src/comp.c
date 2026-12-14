@@ -440,7 +440,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "extern clamp_pos\n"
         "extern exit\n"
         "section .bss\n"
-        "tape resb TAPE_LEN_STR\n"
+        "tape resb " TAPE_LEN_STR "\n"
         "char resb 1\n"
         "section .text\n"
         "_start:\n"

@@ -1,0 +1,28 @@
+CC = gcc
+CFLAGS = -O3 -march=native -flto
+
+dist_dir = dist/
+
+COMP_TARGET = dist/fbfc
+INTER_TARGET = dist/fbfi
+
+COMP_SRC = src/comp.c
+INTER_SRC = src/inter.c
+
+.PHONY: all
+
+all: $(COMP_TARGET) $(INTER_TARGET) build
+
+$(dist_dir):
+	@mkdir -p $(dist_dir)
+
+$(COMP_TARGET): $(dist_dir)
+	$(CC) $(COMP_SRC) -o $(COMP_TARGET) $(CFLAGS)
+
+$(INTER_TARGET): $(dist_dir)
+	$(CC) $(INTER_SRC) -o $(INTER_TARGET) $(CFLAGS)
+
+build: $(COMP_TARGET) $(INTER_TARGET)
+
+clean:
+	rm -rf dist/

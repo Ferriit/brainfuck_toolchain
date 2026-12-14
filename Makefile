@@ -27,7 +27,7 @@ $(INTER_TARGET): $(dist_dir)
 build: $(COMP_TARGET) $(INTER_TARGET)
 
 install: build
-	echo "==== Installing Ferriit's Brainfuck Compiler and Interpreter ===="
+	@echo "==== Installing Ferriit's Brainfuck Compiler and Interpreter ===="
 	mv $(COMP_TARGET) $(INTER_TARGET) $(INSTALL_DIR)
 
 clean:

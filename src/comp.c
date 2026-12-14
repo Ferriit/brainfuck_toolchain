@@ -15,7 +15,7 @@
 #define STD_ARCH "elf64"
 #endif
 
-#define VERSION    "0.1.0"
+#define VERSION    "0.1.1"
 #define AUTHOR     "Ferriit"
 #define NAME_SHORT "FBFC"
 #define NAME       "Ferriit's Brainfuck Compiler"
@@ -26,7 +26,8 @@
 
 typedef enum {
     NT,
-    POSIX
+    POSIX,
+    MIN_STUB
 } Platform;
 
 typedef struct {
@@ -394,7 +395,6 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    jne read_char_done\n"
         "    mov al, [rel char]\n"
         "    mov [r10 + rsi], al\n"
-        "    inc rsi\n"
         "    dec rdi\n"
         "    jmp read_char_loop\n"
         "read_char_done:\n"
@@ -433,6 +433,20 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    lea r10, [rel tape]\n"
         "    xor eax, eax\n";
 
+    const char start_min[] = 
+        "global _start\n"
+        "extern print_char\n"
+        "extern read_char\n"
+        "extern clamp_pos\n"
+        "extern exit\n"
+        "section .bss\n"
+        "tape resb TAPE_LEN_STR\n"
+        "char resb 1\n"
+        "section .text\n"
+        "_start:\n"
+        "    lea r10, [rel tape]\n"
+        "    xor eax, eax\n";
+
     char* out_data;
 
     if (platform == POSIX) {
@@ -443,7 +457,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         }
 
         memcpy(out_data, start_posix, sizeof(start_posix));
-    } else {
+    } else if (platform == NT) {
         out_data = (char*)malloc(sizeof(start_nt));
         if (!out_data) {
             free(num_buf);
@@ -451,6 +465,15 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         }
 
         memcpy(out_data, start_nt, sizeof(start_nt));
+    }
+    else {
+        out_data = (char*)malloc(sizeof(start_min));
+        if (!out_data) {
+            free(num_buf);
+            return 1;
+        }
+
+        memcpy(out_data, start_min, sizeof(start_min));
     }
 
     size_t* matches = malloc(length * sizeof(size_t));
@@ -744,11 +767,15 @@ int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Pl
         else if (!strcmp(argv[i], "-nt")) {
             *platform = NT;
         }
+        else if (!strcmp(argv[i], "-minstub")) {
+            *platform = MIN_STUB;
+        }
         else if (!strcmp(argv[i], "--help")) {
             printf("\x1b[1m%s - %s\n\t--help\x1b[0m - Show this help menu.\n\t\x1b[1m"
                     "-v\x1b[0m - Shows version.\n\t\x1b[1m"
                     "-posix\x1b[0m - Compile specifically for POSIX targets (Linux, MacOS, BSD, etc).\n\t\x1b[1m"
                     "-nt\x1b[0m - Compile specifically for NT targets (Windows).\n\t\x1b[1m"
+                    "-minstub\x1b[0m - Only uses a small stub. Has to be linked with an object file that defines print_char, read_char, clamp_pos and exit, according to the README's spec.\n\t\x1b[1m"
                     "-o\x1b[0m - Interpret next argument as output file name. \x1b[3mSTDOUT\x1b[0m will print it to the terminal instead and is also the default value.\n\t\x1b[1m"
                     "-nl\x1b[0m - Turns off linking. Standard with \x1b[3m-o STDOUT\x1b[0m.\n\t\x1b[1m"
                     "-na\x1b[0m - Turns off assembling and linking. Standard with \x1b[3m-o STDOUT\x1b[0m\n\t"

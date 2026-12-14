@@ -4,10 +4,14 @@
 #include <string.h>
 #include <stdbool.h>
 
+#include "comp_commands.h"
+
 #ifdef _WIN32
 #define STD_PLATFORM NT
+#define STD_ARCH "win64"
 #else
 #define STD_PLATFORM POSIX
+#define STD_ARCH "elf64"
 #endif
 
 typedef enum {
@@ -463,13 +467,16 @@ size_t optimize_bf(const char* code, size_t len, char* out_code) {
     return pos;
 }
 
-int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Platform* platform) {
+int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Platform* platform, bool* linking, bool* assembling) {
     if (argc == 1) {
         fprintf(stderr, "Invalid argument count. File name required at least. Run \x1b[3mfbfc --help\x1b[0m for more information.\n");
         return 1;
     }
 
     *platform = STD_PLATFORM;
+
+    *assembling = true;
+    *linking = true;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-posix")) {
@@ -482,12 +489,20 @@ int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Pl
             printf("\x1b[1mFBFC\n\t--help\x1b[0m - Show this help menu.\n\t\x1b[1m"
                     "-posix\x1b[0m - Compile specifically for POSIX targets (Linux, MacOS, BSD, etc).\n\t\x1b[1m"
                     "-nt\x1b[0m - Compile specifically for NT targets (Windows).\n\t\x1b[1m"
-                    "-o\x1b[0m - Interpret next argument as output file name. \x1b[3mSTDOUT\x1b[0m will print it to the terminal instead and is also the default value.\n\t"
+                    "-o\x1b[0m - Interpret next argument as output file name. \x1b[3mSTDOUT\x1b[0m will print it to the terminal instead and is also the default value.\n\t\x1b[1m"
+                    "-nl\x1b[0m - Turns off linking. Standard with \x1b[3m-o STDOUT\x1b[0m.\n\t\x1b[1m"
+                    "-na\x1b[0m - Turns off assembling and linking. Standard with \x1b[3m-o STDOUT\x1b[0m\n\t"
                     "Any other argument will be interpreted as a file name.\n");
             return 1;
         }
         else if (!strcmp(argv[i], "-o")) {
-
+        }
+        else if (!strcmp(argv[i], "-nl")) {
+            *linking = false;
+        }
+        else if (!strcmp(argv[i], "-na")) {
+            *assembling = false;
+            *linking = false;
         }
         else {
             if (!strcmp(argv[i-1], "-o")) {
@@ -501,11 +516,45 @@ int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Pl
     return 0;
 }
 
+void get_names(const char* out_name, char** comp_name, char** asm_name) {
+    size_t len = strlen(out_name);
+    size_t base_len = len;
+
+    if (len >= 2 && out_name[len - 2] == '.') {
+        base_len = len - 2;
+    }
+
+    *comp_name = malloc(base_len + 3);
+    *asm_name = malloc(base_len + 3);
+
+    if (!*comp_name || !*asm_name) {
+        free(*comp_name);
+        free(*asm_name);
+        *comp_name = NULL;
+        *asm_name = NULL;
+        return;
+    }
+
+    memcpy(*comp_name, out_name, base_len);
+    memcpy(*asm_name, out_name, base_len);
+
+    (*comp_name)[base_len] = '.';
+    (*comp_name)[base_len + 1] = 's';
+    (*comp_name)[base_len + 2] = '\0';
+
+    (*asm_name)[base_len] = '.';
+    (*asm_name)[base_len + 1] = 'o';
+    (*asm_name)[base_len + 2] = '\0';
+}
+
 int main(int argc, char** argv) {
     char* file_name = NULL;
     char* out_name = "STDOUT";
     Platform platform;
-    if (parse_arguments(argc, argv, &file_name, &out_name, &platform)) {
+
+    bool linking = false;
+    bool assembling = false;
+    if (parse_arguments(argc, argv, &file_name, &out_name, &platform, &linking, &assembling)) {
         return 0;
     }
 
@@ -513,6 +562,15 @@ int main(int argc, char** argv) {
     
     if (file == NULL) {
         fprintf(stderr, "Failed to open file \"%s\"\n", file_name);
+        return 1;
+    }
+
+    char* comp_name;
+    char* asm_name;
+    get_names(out_name, &comp_name, &asm_name);
+
+    if (comp_name == NULL) {
+        fprintf(stderr, "Failed to allocate memory for a string...");
         return 1;
     }
 
@@ -548,7 +606,7 @@ int main(int argc, char** argv) {
         printf("%s\n", compiled_code);
     }
     else {
-        FILE* out_file = fopen(out_name, "w");
+        FILE* out_file = fopen(comp_name, "w");
         if (out_file == NULL) {
             fprintf(stderr, "Failed to create output file.");
         }
@@ -558,6 +616,42 @@ int main(int argc, char** argv) {
         }
     }
     
+    // Assemble if possible
+    if (assembling && command_exists("nasm")) {
+        char* nasm_args[] = {
+            "nasm",
+            "-f", STD_ARCH,
+            comp_name,
+            "-o", asm_name,
+            NULL
+        };
+
+        if (run_command(nasm_args) != 0) {
+            fprintf(stderr, "NASM Failed!\n");
+        }
+    }
+    else if (assembling) {
+        fprintf(stderr, "NASM not found. Failed to assemble!\n");
+        linking = false;
+    }
+
+    // Link if possible
+    if (linking && command_exists("ld")) {
+        char* ld_args[] = {
+            "ld",
+            asm_name,
+            "-o", out_name,
+            NULL
+        };
+        if (run_command(ld_args) != 0) {
+            fprintf(stderr, "Linking failed!\n");
+            return 1;
+        }
+   }
+    else if (linking) {
+        fprintf(stderr, "LD not found. Failed to link!\n");
+    }
+
     free(optimized);
     free(file_buf);
     free(compiled_code);

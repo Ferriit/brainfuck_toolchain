@@ -15,7 +15,7 @@
 #define STD_ARCH "elf64"
 #endif
 
-#define VERSION    "0.1.1"
+#define VERSION    "0.1.2"
 #define AUTHOR     "Ferriit"
 #define NAME_SHORT "FBFC"
 #define NAME       "Ferriit's Brainfuck Compiler"
@@ -249,7 +249,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    push rdi\n"
         "    push rsi\n"
         "    push rdx\n"
-        "    mov r8b, [r10 + rax]\n"
+        "    mov r8b, [r12 + rax]\n"
         "    mov [rel char], r8b\n"
         "    test rbx, rbx\n"
         "    jz print_char_done\n"
@@ -287,7 +287,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    cmp rax, 1\n"
         "    jne read_char_done\n"
         "    mov al, [rel char]\n"
-        "    mov [r10 + r9], al\n"
+        "    mov [r12 + r9], al\n"
         "    dec r8\n"
         "    jmp read_char_loop\n"
         "read_char_done:\n"
@@ -324,10 +324,10 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    ud2\n"
 
         "_start:\n"
-        "    lea r10, [rel tape]\n"
+        "    lea r12, [rel tape]\n"
         "    xor eax, eax\n";
     
-    const char start_nt[] = 
+    const char start_nt[] =
         "extern GetStdHandle\n"
         "extern ReadFile\n"
         "extern WriteFile\n"
@@ -342,15 +342,15 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "section .text\n"
 
         "print_char:\n"
+        "    push rax\n"
         "    push rbx\n"
         "    push rsi\n"
-        "    sub rsp, 40\n"
-        "    mov rsi, rax\n"
-        "    mov r8b, [r10 + rsi]\n"
+        "    sub rsp, 48\n"
+        "    mov r8b, [r12 + rax]\n"
         "    mov [rel char], r8b\n"
         "    test rbx, rbx\n"
         "    jz print_char_done\n"
-        "    mov rcx, -11\n"
+        "    mov ecx, -11\n"
         "    call GetStdHandle\n"
         "    mov rsi, rax\n"
         "print_char_loop:\n"
@@ -362,22 +362,26 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    call WriteFile\n"
         "    test eax, eax\n"
         "    jz print_char_done\n"
+        "    cmp dword [rel bytes_written], 1\n"
+        "    jne print_char_done\n"
         "    dec rbx\n"
         "    jnz print_char_loop\n"
         "print_char_done:\n"
-        "    add rsp, 40\n"
+        "    add rsp, 48\n"
         "    pop rsi\n"
         "    pop rbx\n"
+        "    pop rax\n"
         "    ret\n"
 
         "read_char:\n"
+        "    push rax\n"
         "    push rbx\n"
         "    push rsi\n"
         "    push rdi\n"
         "    sub rsp, 40\n"
         "    mov rsi, rax\n"
         "    mov rdi, rbx\n"
-        "    mov rcx, -10\n"
+        "    mov ecx, -10\n"
         "    call GetStdHandle\n"
         "    mov rbx, rax\n"
         "read_char_loop:\n"
@@ -394,7 +398,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    cmp dword [rel bytes_read], 1\n"
         "    jne read_char_done\n"
         "    mov al, [rel char]\n"
-        "    mov [r10 + rsi], al\n"
+        "    mov [r12 + rsi], al\n"
         "    dec rdi\n"
         "    jmp read_char_loop\n"
         "read_char_done:\n"
@@ -402,6 +406,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    pop rdi\n"
         "    pop rsi\n"
         "    pop rbx\n"
+        "    pop rax\n"
         "    ret\n"
 
         "clamp_pos:\n"
@@ -430,7 +435,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    ud2\n"
 
         "_start:\n"
-        "    lea r10, [rel tape]\n"
+        "    lea r12, [rel tape]\n"
         "    xor eax, eax\n";
 
     const char start_min[] = 
@@ -441,10 +446,9 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "extern exit\n"
         "section .bss\n"
         "tape resb " TAPE_LEN_STR "\n"
-        "char resb 1\n"
         "section .text\n"
         "_start:\n"
-        "    lea r10, [rel tape]\n"
+        "    lea r12, [rel tape]\n"
         "    xor eax, eax\n";
 
     char* out_data;
@@ -571,14 +575,14 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
 
             case '+':
                 snprintf(buf, sizeof(buf),
-                    "    add byte [r10 + rax], %d\n",
+                    "    add byte [r12 + rax], %d\n",
                     count);
                 append(&out_data, buf);
                 break;
 
             case '-':
                 snprintf(buf, sizeof(buf),
-                    "    sub byte [r10 + rax], %d\n",
+                    "    sub byte [r12 + rax], %d\n",
                     count);
                 append(&out_data, buf);
                 break;
@@ -633,7 +637,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
                 loop_stack[loop_depth++] = id;
 
                 snprintf(buf, sizeof(buf),
-                    "    cmp byte [r10 + rax], 0\n"
+                    "    cmp byte [r12 + rax], 0\n"
                     "    je .end_%d\n"
                     ".start_%d:\n",
                     id, id);
@@ -649,7 +653,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
                 id = loop_stack[--loop_depth];
 
                 snprintf(buf, sizeof(buf),
-                    "    cmp byte [r10 + rax], 0\n"
+                    "    cmp byte [r12 + rax], 0\n"
                     "    jne .start_%d\n"
                     ".end_%d:\n",
                     id, id);

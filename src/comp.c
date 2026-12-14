@@ -15,6 +15,15 @@
 #define STD_ARCH "elf64"
 #endif
 
+#define VERSION    "0.1.0"
+#define AUTHOR     "Ferriit"
+#define NAME_SHORT "FBFC"
+#define NAME       "Ferriit's Brainfuck Compiler"
+
+#ifndef DATE
+#define DATE "Unknown"
+#endif
+
 typedef enum {
     NT,
     POSIX
@@ -736,16 +745,20 @@ int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Pl
             *platform = NT;
         }
         else if (!strcmp(argv[i], "--help")) {
-            printf("\x1b[1mFBFC\n\t--help\x1b[0m - Show this help menu.\n\t\x1b[1m"
+            printf("\x1b[1m%s - %s\n\t--help\x1b[0m - Show this help menu.\n\t\x1b[1m"
+                    "-v\x1b[0m - Shows version.\n\t\x1b[1m"
                     "-posix\x1b[0m - Compile specifically for POSIX targets (Linux, MacOS, BSD, etc).\n\t\x1b[1m"
                     "-nt\x1b[0m - Compile specifically for NT targets (Windows).\n\t\x1b[1m"
                     "-o\x1b[0m - Interpret next argument as output file name. \x1b[3mSTDOUT\x1b[0m will print it to the terminal instead and is also the default value.\n\t\x1b[1m"
                     "-nl\x1b[0m - Turns off linking. Standard with \x1b[3m-o STDOUT\x1b[0m.\n\t\x1b[1m"
                     "-na\x1b[0m - Turns off assembling and linking. Standard with \x1b[3m-o STDOUT\x1b[0m\n\t"
-                    "Any other argument will be interpreted as a file name.\n");
+                    "Any other argument will be interpreted as a file name.\n", NAME_SHORT, VERSION);
             return 1;
         }
-        else if (!strcmp(argv[i], "-o")) {
+        else if (!strcmp(argv[i], "-o")) {}
+        else if (!strcmp(argv[i], "-v")) {
+            printf("\x1b[1m%s - v%s\x1b[0m\nName:       %s (%s)\nComp. Date: %s\nAuthor:     %s\n", NAME_SHORT, VERSION, NAME_SHORT, NAME, DATE, AUTHOR);
+            return 1;
         }
         else if (!strcmp(argv[i], "-nl")) {
             *linking = false;

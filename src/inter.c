@@ -6,6 +6,16 @@
 
 #define TAPE_LEN 30000
 
+#define VERSION    "0.1.0"
+#define AUTHOR     "Ferriit"
+#define NAME_SHORT "FBFI"
+#define NAME       "Ferriit's Brainfuck Interpreter"
+
+#ifndef DATE
+#define DATE "Unknown"
+#endif
+
+
 // Helpers
 bool c_isnum(char c) {
     switch (c) {

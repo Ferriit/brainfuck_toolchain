@@ -159,7 +159,9 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
         "    syscall\n"
         "    ud2\n"
 
-        "_start:\n";
+        "_start:\n"
+        "    lea r10, [rel tape]\n"
+        "    xor eax, eax\n";
     
     const char start_nt[] = 
         "extern GetStdHandle\n"

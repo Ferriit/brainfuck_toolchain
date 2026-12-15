@@ -52,7 +52,7 @@ The following registers have to be restored by every function that touches them.
 ### Required functions
 The following is a list of all functions that have to be defined outside the minstub in order for it to function. Assume RBX never goes below 1 for the functions that take it as an argument.
 
- - read_char - Sets the current tape position [r12+rax] to one character of user input rbx times. Called on "," operations.
- - print_char - Prints the character on the current tape position [r12+rax] rbx times. Called on "." operations.
- - clamp_pos - Wraps the position if it's outside of the bounds (defined as 30000 8-bit cells). Called after the position gets moved in such a way that it could go outside bounds.
-- exit - Exits the program. Always called at the end of the program.
+ - bf_read_char - Sets the current tape position [r12+rax] to one character of user input rbx times. Called on "," operations.
+ - bf_print_char - Prints the character on the current tape position [r12+rax] rbx times. Called on "." operations.
+ - bf_clamp_pos - Wraps the position if it's outside of the bounds (defined as 30000 8-bit cells). Called after the position gets moved in such a way that it could go outside bounds.
+ - bf_exit - Exits the program. Always called at the end of the program.

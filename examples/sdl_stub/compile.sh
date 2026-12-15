@@ -10,4 +10,4 @@ if [[ $? -ne 0 ]]; then
     exit 1
 fi
 
-gcc "$2.o" examples/sdl_stub/stub.c -o "$2" -no-pie $(sdl2-config --cflags --libs)
+gcc "$2.o" examples/sdl_stub/stub.c -o "$2" -no-pie $(sdl2-config --cflags --libs) -lm

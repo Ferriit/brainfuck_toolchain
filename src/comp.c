@@ -27,7 +27,8 @@
 typedef enum {
     NT,
     POSIX,
-    MIN_STUB
+    MIN_STUB,
+    CUSTOM_STUB
 } Platform;
 
 typedef struct {
@@ -229,10 +230,9 @@ bool pointer_is_safe(
            position + analysis.max < TAPE_LEN;
 }
 
-int compile(const char* code, size_t length, char** prog, Platform platform) {
+int compile(const char* code, size_t length, char** prog, Platform platform, const char* custom_stub, size_t custom_stub_len) {
     // Assume there will always be less than a googol of one character after one another
     char* num_buf = calloc(128, sizeof(char));
-
 
     if (!num_buf)
         return 1;
@@ -455,31 +455,44 @@ int compile(const char* code, size_t length, char** prog, Platform platform) {
 
     char* out_data;
 
-    if (platform == POSIX) {
-        out_data = (char*)malloc(sizeof(start_posix));
-        if (!out_data) {
-            free(num_buf);
-            return 1;
-        }
+    switch (platform) {
+        case POSIX:
+            out_data = (char*)malloc(sizeof(start_posix));
+            if (!out_data) {
+                free(num_buf);
+                return 1;
+            }
 
-        memcpy(out_data, start_posix, sizeof(start_posix));
-    } else if (platform == NT) {
-        out_data = (char*)malloc(sizeof(start_nt));
-        if (!out_data) {
-            free(num_buf);
-            return 1;
-        }
+            memcpy(out_data, start_posix, sizeof(start_posix));
+            break;
+        case NT:
+            out_data = (char*)malloc(sizeof(start_nt));
+            if (!out_data) {
+                free(num_buf);
+                return 1;
+            }
 
-        memcpy(out_data, start_nt, sizeof(start_nt));
-    }
-    else {
-        out_data = (char*)malloc(sizeof(start_min));
-        if (!out_data) {
-            free(num_buf);
-            return 1;
-        }
+            memcpy(out_data, start_nt, sizeof(start_nt));
+            break;
+        case MIN_STUB:
+            out_data = (char*)malloc(sizeof(start_min));
+            if (!out_data) {
+                free(num_buf);
+                return 1;
+            }
 
-        memcpy(out_data, start_min, sizeof(start_min));
+            memcpy(out_data, start_min, sizeof(start_min));
+            break;
+        case CUSTOM_STUB:
+            out_data = (char*)malloc(custom_stub_len);
+            if (!out_data) {
+                free(num_buf);
+                return 1;
+            }
+
+            memcpy(out_data, custom_stub, custom_stub_len);
+            out_data[custom_stub_len] = '\0';
+            break;
     }
 
     size_t* matches = malloc(length * sizeof(size_t));
@@ -755,7 +768,7 @@ size_t optimize_bf(const char* code, size_t len, char* out_code) {
     return pos;
 }
 
-int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Platform* platform, bool* linking, bool* assembling) {
+int parse_arguments(int argc, char** argv, char** file_name, char** out_name, char** stub_name, Platform* platform, bool* linking, bool* assembling) {
     if (argc == 1) {
         fprintf(stderr, "Invalid argument count. File name required at least. Run \x1b[3mfbfc --help\x1b[0m for more information.\n");
         return 1;
@@ -783,12 +796,39 @@ int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Pl
                     "-nt\x1b[0m - Compile specifically for NT targets (Windows).\n\t\x1b[1m"
                     "-minstub\x1b[0m - Only uses a small stub. Has to be linked with an object file that defines print_char, read_char, clamp_pos and exit, according to the README's spec.\n\t\x1b[1m"
                     "-o\x1b[0m - Interpret next argument as output file name. \x1b[3mSTDOUT\x1b[0m will print it to the terminal instead and is also the default value.\n\t\x1b[1m"
+                    "-stub\x1b[0m - Takes in the next argument as the stub. Must define the functions listed in the README's spec.\n\t\x1b[1m"
                     "-nl\x1b[0m - Turns off linking. Standard with \x1b[3m-o STDOUT\x1b[0m.\n\t\x1b[1m"
                     "-na\x1b[0m - Turns off assembling and linking. Standard with \x1b[3m-o STDOUT\x1b[0m\n\t"
                     "Any other argument will be interpreted as a file name.\n", NAME_SHORT, VERSION);
             return 1;
         }
-        else if (!strcmp(argv[i], "-o")) {}
+        else if (!strcmp(argv[i], "-o")) {
+            if (i + 1 >= argc || argv[i + 1][0] == '-') {
+                fprintf(stderr, "Missing output file name after -o.\n");
+                return 1;
+            }
+
+            if (*out_name != NULL) {
+                fprintf(stderr, "Output file specified multiple times.\n");
+                return 1;
+            }
+
+            *out_name = argv[++i];
+        }
+        else if (!strcmp(argv[i], "-stub")) {
+            if (i + 1 >= argc || argv[i + 1][0] == '-') {
+                fprintf(stderr, "Missing stub file name after -stub.\n");
+                return 1;
+            }
+
+            if (*stub_name != NULL) {
+                fprintf(stderr, "Stub file specified multiple times.\n");
+                return 1;
+            }
+
+            *stub_name = argv[++i];
+            *platform = CUSTOM_STUB;
+        }
         else if (!strcmp(argv[i], "-v")) {
             printf("\x1b[1m%s - v%s\x1b[0m\nName:       %s (%s)\nComp. Date: %s\nAuthor:     %s\n", NAME_SHORT, VERSION, NAME_SHORT, NAME, DATE, AUTHOR);
             return 1;
@@ -801,14 +841,19 @@ int parse_arguments(int argc, char** argv, char** file_name, char** out_name, Pl
             *linking = false;
         }
         else {
-            if (!strcmp(argv[i-1], "-o")) {
-                *out_name = argv[i];
+            if (*file_name != NULL) {
+                fprintf(stderr, "Multiple input files specified.\n");
+                return 1;
             }
-            else {
-                *file_name = argv[i];
-            }
+
+            *file_name = argv[i];
         }
     }
+
+    if (*out_name == NULL) {
+        *out_name = "STDOUT";
+    }
+
     return 0;
 }
 
@@ -845,20 +890,14 @@ void get_names(const char* out_name, char** comp_name, char** asm_name) {
 
 int main(int argc, char** argv) {
     char* file_name = NULL;
-    char* out_name = "STDOUT";
+    char* out_name = NULL;
+    char* stub_name = NULL;
     Platform platform;
 
     bool linking = false;
     bool assembling = false;
-    if (parse_arguments(argc, argv, &file_name, &out_name, &platform, &linking, &assembling)) {
+    if (parse_arguments(argc, argv, &file_name, &out_name, &stub_name, &platform, &linking, &assembling)) {
         return 0;
-    }
-
-    FILE* file = fopen(file_name, "r");
-    
-    if (file == NULL) {
-        fprintf(stderr, "Failed to open file \"%s\"\n", file_name);
-        return 1;
     }
 
     char* comp_name;
@@ -867,6 +906,13 @@ int main(int argc, char** argv) {
 
     if (comp_name == NULL) {
         fprintf(stderr, "Failed to allocate memory for a string...");
+        return 1;
+    }
+
+    FILE* file = fopen(file_name, "r");
+    
+    if (file == NULL) {
+        fprintf(stderr, "Failed to open file \"%s\"\n", file_name);
         return 1;
     }
 
@@ -883,15 +929,41 @@ int main(int argc, char** argv) {
         i++;
     }
     file_buf[i] = 0;
-
     fclose(file);
 
-    char* optimized = (char*)malloc(i + 1);
+    
+    char* stub_buffer = "";
+    if (platform == CUSTOM_STUB) {
+        FILE* stub_file = fopen(stub_name, "rb");
 
+        if (stub_file == NULL) {
+            perror("Failed to open file");
+            return 1;
+        }
+
+        fseek(stub_file, 0, SEEK_END);
+        long stub_size = ftell(stub_file);
+        rewind(stub_file);
+
+        stub_buffer = malloc(stub_size + 1);
+
+        if (stub_buffer == NULL) {
+            perror("malloc");
+            fclose(file);
+            return 1;
+        }
+
+        size_t bytes_read = fread(stub_buffer, 1, stub_size, stub_file);
+        stub_buffer[bytes_read] = '\0';
+
+        fclose(stub_file);
+    }
+
+    char* optimized = (char*)malloc(i + 1);
     size_t len = optimize_bf(file_buf, i, optimized);
 
     char* compiled_code = NULL;
-    if (compile(optimized, len, &compiled_code, platform) != 0) {
+    if (compile(optimized, len, &compiled_code, platform, stub_buffer, strlen(stub_buffer)) != 0) {
         fprintf(stderr, "Compilation failed\n");
         free(optimized);
         free(file_buf);

@@ -56,3 +56,11 @@ The following is a list of all functions that have to be defined outside the min
  - bf_print_char - Prints the character on the current tape position [r12+rax] rbx times. Called on "." operations.
  - bf_clamp_pos - Wraps the position if it's outside of the bounds (defined as 30000 8-bit cells). Called after the position gets moved in such a way that it could go outside bounds.
  - bf_exit - Exits the program. Always called at the end of the program.
+
+#### Extra thigs required for fully custom stub
+ - Must end with the entry point for brainfuck (usually \_start).
+ - Must define the tape as `tape resb 30000` in .bss. Use another value if you've manually changed it in the compiler's source code.
+ - Must initialize eax to zero.
+
+### Last notes
+Try to compile some of the test programs in [tests/](tests/). [examples/](examples/) contains a few example stubs. Use the commands specified in their own `compile.sh` files to do so.

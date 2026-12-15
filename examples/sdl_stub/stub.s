@@ -1,10 +1,13 @@
-global main
+global bf_main
+
+extern tape_ptr
 
 extern exit
 
 extern c_bf_read_char       ; char* pos_ptr, int count -> void
 extern c_bf_print_char      ; char* pos_ptr, int count -> void
 extern c_bf_clamp_pos       ; int pos -> int
+extern c_bf_exit            ; void -> void
 
 section .bss
 tape resb 30000
@@ -55,9 +58,12 @@ bf_clamp_pos:
     ret
 
 bf_exit:
-    xor edi, edi
-    call exit
+    sub rsp, 8
+    call c_bf_exit
+    ud2
 
-main:
-    lea r12, [tape]
+bf_main:
+    push r12
+    lea r12, [rel tape]
+    mov [rel tape_ptr], r12
     xor eax, eax

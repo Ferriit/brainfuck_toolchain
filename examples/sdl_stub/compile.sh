@@ -5,9 +5,9 @@ if [[ $# -ne 2 ]]; then
     exit 1
 fi
 
-fbfc -nl -stub examples/std_c_stub/stub.s "$1" -o "$2"
+fbfc -nl -stub examples/sdl_stub/stub.s "$1" -o "$2"
 if [[ $? -ne 0 ]]; then
     exit 1
 fi
 
-gcc "$2.o" examples/std_c_stub/stub.c -o "$2" -no-pie
+gcc "$2.o" examples/sdl_stub/stub.c -o "$2" -no-pie $(sdl2-config --cflags --libs)

@@ -691,7 +691,7 @@ int compile(const char* code, size_t length, char** prog, Platform platform, con
     free(num_buf);
     free(matches);
 
-    append(&out_data, "    call bf_exit\n");
+    append(&out_data, "    call bf_exit\nret    \n");
 
     *prog = out_data;
     return 0;
